@@ -1,0 +1,33 @@
+require('dotenv').config();
+const express = require('express');
+const { sequelize } = require('./models');
+const twilioRoutes = require('./routes/twilio');
+const healthRoutes = require('./routes/health');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.urlencoded({ extended: false }));
+app.use(express.json());
+
+app.use('/health', healthRoutes);
+app.use('/twilio', twilioRoutes);
+
+async function start() {
+  try {
+    await sequelize.authenticate();
+    console.log('Database connected.');
+
+    await sequelize.sync({ alter: true });
+    console.log('Tables synced.');
+
+    app.listen(PORT, () => {
+      console.log(`NeverMiss AI server running on port ${PORT}`);
+    });
+  } catch (err) {
+    console.error('Failed to start:', err.message);
+    process.exit(1);
+  }
+}
+
+start();

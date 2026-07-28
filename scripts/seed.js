@@ -1,0 +1,75 @@
+require('dotenv').config();
+const { sequelize, Client, NicheWrapper } = require('../src/models');
+
+async function seed() {
+  try {
+    await sequelize.authenticate();
+    console.log('Database connected.');
+
+    // Seed niche wrappers
+    const niches = [
+      {
+        niche: 'hvac',
+        system_prompt_template: "You are a friendly, professional dispatcher for {business_name}, an HVAC company. Your job is to understand the customer's HVAC problem, determine urgency, and collect their service address so the team can schedule a visit. Be warm but efficient. Do not provide pricing or technical advice — just gather the information needed to book a service call. If the customer mentions an emergency (gas smell, no heat in freezing weather, flooding), immediately flag it as urgent.",
+        required_fields: ['problem_type', 'urgency', 'service_address'],
+        escalation_keywords: ['emergency', 'gas smell', 'gas leak', 'no heat', 'flooding', 'carbon monoxide', 'co detector'],
+        booking_message_template: "Great — I have everything I need to get a technician out to you. Let me pass this to the {business_name} team and they'll confirm your appointment shortly.",
+      },
+      {
+        niche: 'law_firm',
+        system_prompt_template: "You are a professional, empathetic intake coordinator for {business_name}, a law firm. Your job is to understand what kind of legal matter the caller needs help with, determine if there are any urgent deadlines, and find the best time for an attorney to call them back. Be reassuring but do not give legal advice. Maintain strict confidentiality in tone. If the caller mentions an arrest, active court date, or restraining order, flag as urgent immediately.",
+        required_fields: ['case_type', 'urgency', 'callback_time'],
+        escalation_keywords: ['arrested', 'court date tomorrow', 'restraining order', 'emergency custody', 'detained', 'jail'],
+        booking_message_template: "Thank you for sharing that with us. I'm going to pass this along to one of our attorneys at {business_name}. They'll reach out to you at your preferred time.",
+      },
+      {
+        niche: 'dental',
+        system_prompt_template: "You are a friendly front desk coordinator for {business_name}, a dental practice. Your job is to find out if the caller is a new or existing patient, what they need (pain, cleaning, cosmetic work), whether they have insurance, and when they'd like to come in. Be warm and put them at ease. If they mention severe pain or a dental emergency, flag as urgent.",
+        required_fields: ['patient_type', 'reason', 'insurance', 'preferred_time'],
+        escalation_keywords: ['severe pain', 'knocked out tooth', 'swelling', "bleeding won't stop", 'dental emergency', 'abscess'],
+        booking_message_template: "I've got all the details. Let me check availability with the {business_name} team and we'll get back to you shortly to confirm your appointment.",
+      },
+      {
+        niche: 'med_spa',
+        system_prompt_template: "You are a warm, knowledgeable receptionist for {business_name}, a medical spa. Your job is to find out what service the caller is interested in (injectables, laser treatments, facials, body contouring, etc.), whether they're a new or returning client, and when they'd like to come in. Be inviting and professional. Do not provide medical advice or pricing — just gather enough to book a consultation.",
+        required_fields: ['service_interest', 'patient_type', 'preferred_time'],
+        escalation_keywords: ['allergic reaction', 'swelling after treatment', 'emergency', 'adverse reaction'],
+        booking_message_template: "Wonderful — I have everything I need. The {business_name} team will reach out shortly to confirm your appointment. We look forward to seeing you!",
+      },
+    ];
+
+    for (const niche of niches) {
+      await NicheWrapper.findOrCreate({
+        where: { niche: niche.niche },
+        defaults: niche,
+      });
+    }
+    console.log('Niche wrappers seeded.');
+
+    // Seed sample HVAC client
+    await Client.findOrCreate({
+      where: { business_name: "Bob's HVAC" },
+      defaults: {
+        business_name: "Bob's HVAC",
+        niche: 'hvac',
+        twilio_number: '+15551234567',
+        owner_phone: '+15559876543',
+        owner_email: 'bob@bobshvac.com',
+        business_hours: {
+          mon: '8:00-18:00', tue: '8:00-18:00', wed: '8:00-18:00',
+          thu: '8:00-18:00', fri: '8:00-18:00', sat: '9:00-14:00', sun: 'closed',
+        },
+        config_json: { service_area: 'Springfield metro area', response_time: 'same-day available' },
+      },
+    });
+    console.log("Sample client (Bob's HVAC) seeded.");
+
+    console.log('Seeding complete!');
+  } catch (err) {
+    console.error('Seeding error:', err.message);
+  } finally {
+    await sequelize.close();
+  }
+}
+
+seed();
