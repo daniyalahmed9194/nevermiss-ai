@@ -64,6 +64,25 @@ async function seed() {
     });
     console.log("Sample client (Bob's HVAC) seeded.");
 
+    // Seed sample WhatsApp client (Pakistan)
+    await Client.findOrCreate({
+      where: { business_name: 'Dr. Ahmed Dental Clinic' },
+      defaults: {
+        business_name: 'Dr. Ahmed Dental Clinic',
+        niche: 'dental',
+        channel: 'whatsapp',
+        whatsapp_phone_number_id: '1324949944026078',
+        owner_phone: '+923001234567',
+        owner_email: 'dr.ahmed@clinic.pk',
+        business_hours: {
+          mon: '10:00-18:00', tue: '10:00-18:00', wed: '10:00-18:00',
+          thu: '10:00-18:00', fri: '10:00-18:00', sat: '10:00-14:00', sun: 'closed',
+        },
+        config_json: { location: 'Lahore', languages: ['English', 'Urdu'] },
+      },
+    });
+    console.log("Sample WhatsApp client (Dr. Ahmed Dental Clinic) seeded.");
+
     console.log('Seeding complete!');
   } catch (err) {
     console.error('Seeding error:', err.message);

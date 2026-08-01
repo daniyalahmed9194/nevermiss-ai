@@ -1,4 +1,4 @@
-const { sendSMS } = require('./twilioClient');
+const { getSender } = require('../transports');
 
 async function notifyOwner(client, lead, conversationHistory, isEscalation) {
   const fields = lead.extracted_fields || {};
@@ -13,7 +13,8 @@ async function notifyOwner(client, lead, conversationHistory, isEscalation) {
   console.log(`[NOTIFY] Owner alert for ${client.business_name}: ${ownerMessage}`);
 
   if (client.owner_phone) {
-    await sendSMS(client.owner_phone, ownerMessage);
+    const sender = getSender(client.channel);
+    await sender.send(client, client.owner_phone, ownerMessage);
   }
 
   if (client.owner_email) {

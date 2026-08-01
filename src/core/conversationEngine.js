@@ -1,84 +1,26 @@
-const { Client, NicheWrapper, Lead, Message } = require('../models');
-const { sendSMS } = require('./twilioClient');
-const { notifyOwner } = require('./notifier');
-const { startBookingFlow } = require('./bookingService');
-
-async function handleInboundSMS(webhookData) {
-  const callerNumber = webhookData.From;
-  const twilioNumber = webhookData.To;
-  const inboundBody = webhookData.Body;
-
-  console.log(`[INBOUND SMS] From: ${callerNumber} | Body: ${inboundBody}`);
-
-  const client = await Client.findOne({
-    where: { twilio_number: twilioNumber, active: true },
-    include: [NicheWrapper],
-  });
-
-  if (!client) {
-    console.log(`[WARN] No client found for Twilio number: ${twilioNumber}`);
-    return;
-  }
-
-  const nicheWrapper = client.NicheWrapper;
-
-  let lead = await Lead.findOne({
-    where: { caller_number: callerNumber, client_id: client.id, status: ['new', 'in_progress', 'qualified'] },
-    order: [['created_at', 'DESC']],
-  });
-
-  if (!lead) {
-    lead = await Lead.create({ client_id: client.id, caller_number: callerNumber, status: 'in_progress' });
-    const firstMessage = `Hi! This is ${client.business_name}. What can we help you with today?`;
-    await Message.create({ lead_id: lead.id, direction: 'outbound', body: firstMessage });
-    await sendSMS(callerNumber, firstMessage);
-    return;
-  }
-
-  await Message.create({ lead_id: lead.id, direction: 'inbound', body: inboundBody });
-
-  const conversationHistory = await Message.findAll({
-    where: { lead_id: lead.id },
-    order: [['created_at', 'ASC']],
-  });
-
+async function processInboundMessage(client, nicheWrapper, lead, conversationHistory, messageBody) {
   const requiredFields = nicheWrapper?.required_fields || [];
   const escalationKeywords = nicheWrapper?.escalation_keywords || [];
 
-  const lowerBody = inboundBody.toLowerCase();
+  const lowerBody = messageBody.toLowerCase();
   const isEscalation = escalationKeywords.some((kw) => lowerBody.includes(kw.toLowerCase()));
 
   if (isEscalation) {
-    const escalationReply = `This sounds urgent — I'm flagging this for ${client.business_name}'s team right now. Someone will call you back within minutes.`;
-    await Message.create({ lead_id: lead.id, direction: 'outbound', body: escalationReply });
-    await sendSMS(callerNumber, escalationReply);
-    await lead.update({ status: 'qualified' });
-    await notifyOwner(client, lead, conversationHistory, true);
-    return;
+    const reply = `This sounds urgent — I'm flagging this for ${client.business_name}'s team right now. Someone will call you back within minutes.`;
+    return { reply, extractedFields: null, allFieldsCollected: false, isEscalation: true };
   }
 
-  const aiResponse = await generateAIResponse(client, nicheWrapper, lead, conversationHistory, inboundBody);
+  const aiResponse = await generateAIResponse(client, nicheWrapper, lead, conversationHistory, messageBody);
 
-  await Message.create({ lead_id: lead.id, direction: 'outbound', body: aiResponse.reply });
-  await sendSMS(callerNumber, aiResponse.reply);
-
+  let allFieldsCollected = false;
   if (aiResponse.extractedFields) {
     const currentFields = lead.extracted_fields || {};
     const merged = { ...currentFields, ...aiResponse.extractedFields };
-    await lead.update({ extracted_fields: merged });
-    lead.extracted_fields = merged;
+    allFieldsCollected = checkRequiredFields(merged, requiredFields);
+    return { reply: aiResponse.reply, extractedFields: aiResponse.extractedFields, allFieldsCollected, isEscalation: false };
   }
 
-  const allFieldsCollected = checkRequiredFields(lead.extracted_fields || {}, requiredFields);
-  if (allFieldsCollected) {
-    await lead.update({ status: 'qualified' });
-    await startBookingFlow(client, lead);
-    const allMessages = await Message.findAll({
-      where: { lead_id: lead.id },
-      order: [['created_at', 'ASC']],
-    });
-    await notifyOwner(client, lead, allMessages, false);
-  }
+  return { reply: aiResponse.reply, extractedFields: null, allFieldsCollected: false, isEscalation: false };
 }
 
 async function generateAIResponse(client, nicheWrapper, lead, conversationHistory, latestMessage) {
@@ -200,4 +142,4 @@ function checkRequiredFields(extractedFields, requiredFields) {
   return requiredFields.every((field) => extractedFields[field]);
 }
 
-module.exports = { handleInboundSMS };
+module.exports = { processInboundMessage };

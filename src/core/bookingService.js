@@ -1,11 +1,13 @@
-const { Booking, Message } = require('../models');
-const { sendSMS } = require('./twilioClient');
+const { Booking } = require('../models');
+const { getSender } = require('../transports');
+const { saveMessage } = require('./leadManager');
 
 async function startBookingFlow(client, lead) {
   const bookingMsg = `Great news — I've got all the details for ${client.business_name}. What times work best for you? You can give me 2-3 options like "Monday morning" or "Tuesday after 2pm" and we'll get you locked in.`;
 
-  await Message.create({ lead_id: lead.id, direction: 'outbound', body: bookingMsg });
-  await sendSMS(lead.caller_number, bookingMsg);
+  await saveMessage(lead.id, 'outbound', bookingMsg);
+  const sender = getSender(client.channel);
+  await sender.send(client, lead.caller_number, bookingMsg);
 
   console.log(`[BOOKING] Started booking flow for lead ${lead.id}`);
 }

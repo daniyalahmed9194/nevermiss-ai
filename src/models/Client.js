@@ -10,8 +10,15 @@ const Client = sequelize.define('Client', {
     type: DataTypes.STRING(100),
     allowNull: false,
   },
+  channel: {
+    type: DataTypes.ENUM('sms', 'whatsapp'),
+    defaultValue: 'sms',
+  },
   twilio_number: {
     type: DataTypes.STRING(20),
+  },
+  whatsapp_phone_number_id: {
+    type: DataTypes.STRING,
   },
   owner_phone: {
     type: DataTypes.STRING(20),

@@ -9,18 +9,16 @@ function getClient() {
   return client;
 }
 
-async function sendSMS(to, body) {
+async function send(clientRecord, to, body) {
   const twilioClient = getClient();
+  const from = clientRecord.twilio_number || process.env.TWILIO_PHONE_NUMBER;
+
   if (!twilioClient) {
-    console.log(`[MOCK SMS] To: ${to} | Body: ${body}`);
+    console.log(`[MOCK SMS] To: ${to} | From: ${from} | Body: ${body}`);
     return { sid: 'mock_' + Date.now(), status: 'mock_sent' };
   }
 
-  const message = await twilioClient.messages.create({
-    body,
-    from: process.env.TWILIO_PHONE_NUMBER,
-    to,
-  });
+  const message = await twilioClient.messages.create({ body, from, to });
   return message;
 }
 
@@ -34,4 +32,4 @@ function generateTwiML(sayText) {
   return response.toString();
 }
 
-module.exports = { sendSMS, generateTwiML };
+module.exports = { send, generateTwiML };
