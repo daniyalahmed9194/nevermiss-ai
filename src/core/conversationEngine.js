@@ -24,8 +24,8 @@ async function processInboundMessage(client, nicheWrapper, lead, conversationHis
 }
 
 async function generateAIResponse(client, nicheWrapper, lead, conversationHistory, latestMessage) {
-  if (process.env.CLAUDE_API_KEY) {
-    return await callClaudeAPI(client, nicheWrapper, lead, conversationHistory, latestMessage);
+  if (process.env.GROQ_API_KEY) {
+    return await callGroqAPI(client, nicheWrapper, lead, conversationHistory, latestMessage);
   }
   return mockAIResponse(client, nicheWrapper, lead, conversationHistory, latestMessage);
 }
@@ -132,9 +132,89 @@ function buildFollowUp(fieldName, niche) {
   return nicheQuestions[fieldName] || 'could you tell me a bit more about what you need?';
 }
 
-async function callClaudeAPI(client, nicheWrapper, lead, conversationHistory, latestMessage) {
-  console.log('[AI] Claude API key found but integration not yet implemented — falling back to mock');
-  return mockAIResponse(client, nicheWrapper, lead, conversationHistory, latestMessage);
+async function callGroqAPI(client, nicheWrapper, lead, conversationHistory, latestMessage) {
+  const Groq = require('groq-sdk');
+  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+
+  const systemPrompt = (nicheWrapper?.system_prompt_template || 'You are a helpful business assistant.')
+    .replace('{business_name}', client.business_name);
+
+  const requiredFields = nicheWrapper?.required_fields || [];
+  const currentFields = lead.extracted_fields || {};
+  const missingFields = requiredFields.filter((f) => !currentFields[f]);
+
+  const hours = client.business_hours || {};
+  const hoursText = Object.entries(hours)
+    .map(([day, time]) => `${day}: ${time}`)
+    .join(', ');
+
+  const nicheConfirmPhrases = {
+    hvac: `A technician from ${client.business_name} will contact you to confirm the service visit.`,
+    law_firm: `An attorney from ${client.business_name} will reach out to confirm your consultation.`,
+    dental: `The ${client.business_name} team will reach out to confirm your appointment.`,
+    med_spa: `The ${client.business_name} team will reach out to confirm your appointment.`,
+  };
+  const confirmPhrase = nicheConfirmPhrases[client.niche] || `The ${client.business_name} team will reach out to confirm.`;
+
+  const nicheHoursLabel = {
+    hvac: 'SERVICE HOURS',
+    law_firm: 'OFFICE HOURS',
+    dental: 'CLINIC HOURS',
+    med_spa: 'SPA HOURS',
+  };
+  const hoursLabel = nicheHoursLabel[client.niche] || 'BUSINESS HOURS';
+
+  const fullSystemPrompt = `${systemPrompt}
+
+${hoursLabel}: ${hoursText}
+IMPORTANT RULES:
+- NEVER confirm, schedule, or book anything yourself. Your job is only to collect information and pass it to the team.
+- If the customer asks for a time outside business hours, politely inform them and suggest available times based on the hours above.
+- Always end with: "${confirmPhrase}"
+- Do NOT say things like "I've confirmed", "I've booked you in", "I'll schedule that" — you have no access to the calendar.
+
+You are collecting these fields from the customer: ${requiredFields.join(', ')}.
+Already collected: ${JSON.stringify(currentFields)}.
+Still needed: ${missingFields.join(', ') || 'none — all fields collected'}.
+
+Keep replies short (1-3 sentences), conversational, and focused on collecting the missing fields.
+At the end of your reply, on a new line, output a JSON object of any NEW fields you extracted from this message only, like:
+EXTRACTED: {"field_name": "value"}
+If no new fields were extracted, output: EXTRACTED: {}`;
+
+  const history = conversationHistory
+    .slice(-10)
+    .map((msg) => ({ role: msg.direction === 'inbound' ? 'user' : 'assistant', content: msg.body }));
+
+  const messages = [
+    { role: 'system', content: fullSystemPrompt },
+    ...history,
+    { role: 'user', content: latestMessage },
+  ];
+
+  const completion = await groq.chat.completions.create({
+    model: 'llama-3.3-70b-versatile',
+    messages,
+    temperature: 0.7,
+    max_tokens: 500,
+  });
+
+  const text = completion.choices[0].message.content;
+
+  const extractedMatch = text.match(/EXTRACTED:\s*(\{.*?\})/s);
+  let extractedFields = null;
+  let reply = text;
+
+  if (extractedMatch) {
+    try {
+      extractedFields = JSON.parse(extractedMatch[1]);
+      if (Object.keys(extractedFields).length === 0) extractedFields = null;
+    } catch (_) {}
+    reply = text.replace(/EXTRACTED:\s*\{.*?\}/s, '').trim();
+  }
+
+  console.log(`[AI] Groq reply: ${reply}`);
+  return { reply, extractedFields };
 }
 
 function checkRequiredFields(extractedFields, requiredFields) {
