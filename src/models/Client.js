@@ -47,6 +47,19 @@ const Client = sequelize.define('Client', {
     type: DataTypes.BOOLEAN,
     defaultValue: true,
   },
+  dashboard_username: {
+    type: DataTypes.STRING,
+    unique: true,
+    allowNull: true,
+  },
+  dashboard_password_hash: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  role: {
+    type: DataTypes.ENUM('client', 'admin'),
+    defaultValue: 'client',
+  },
 }, {
   tableName: 'clients',
   timestamps: true,

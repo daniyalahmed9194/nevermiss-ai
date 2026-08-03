@@ -1,10 +1,14 @@
 require('dotenv').config();
-const { sequelize, Client, NicheWrapper } = require('../src/models');
+const bcrypt = require('bcrypt');
+const { sequelize, Client, NicheWrapper, Lead, Message } = require('../src/models');
 
 async function seed() {
   try {
     await sequelize.authenticate();
     console.log('Database connected.');
+
+    await sequelize.sync({ alter: true });
+    console.log('Tables synced.');
 
     // Seed niche wrappers
     const niches = [
@@ -46,8 +50,12 @@ async function seed() {
     }
     console.log('Niche wrappers seeded.');
 
+    const bobHash = await bcrypt.hash('bob123', 10);
+    const ahmedHash = await bcrypt.hash('ahmed123', 10);
+    const adminHash = await bcrypt.hash('admin123', 10);
+
     // Seed sample HVAC client
-    await Client.findOrCreate({
+    const [bobClient] = await Client.findOrCreate({
       where: { business_name: "Bob's HVAC" },
       defaults: {
         business_name: "Bob's HVAC",
@@ -60,12 +68,16 @@ async function seed() {
           thu: '8:00-18:00', fri: '8:00-18:00', sat: '9:00-14:00', sun: 'closed',
         },
         config_json: { service_area: 'Springfield metro area', response_time: 'same-day available' },
+        dashboard_username: 'bob',
+        dashboard_password_hash: bobHash,
+        role: 'client',
       },
     });
+    await bobClient.update({ dashboard_username: 'bob', dashboard_password_hash: bobHash, role: 'client' });
     console.log("Sample client (Bob's HVAC) seeded.");
 
     // Seed sample WhatsApp client (Pakistan)
-    await Client.findOrCreate({
+    const [ahmedClient] = await Client.findOrCreate({
       where: { business_name: 'Dr. Ahmed Dental Clinic' },
       defaults: {
         business_name: 'Dr. Ahmed Dental Clinic',
@@ -79,10 +91,106 @@ async function seed() {
           thu: '10:00-18:00', fri: '10:00-18:00', sat: '10:00-14:00', sun: 'closed',
         },
         config_json: { location: 'Lahore', languages: ['English', 'Urdu'] },
+        dashboard_username: 'ahmed',
+        dashboard_password_hash: ahmedHash,
+        role: 'client',
       },
     });
+    await ahmedClient.update({ dashboard_username: 'ahmed', dashboard_password_hash: ahmedHash, role: 'client' });
     console.log("Sample WhatsApp client (Dr. Ahmed Dental Clinic) seeded.");
 
+    // Seed admin user
+    const [adminClient] = await Client.findOrCreate({
+      where: { business_name: 'NeverMiss AI Admin' },
+      defaults: {
+        business_name: 'NeverMiss AI Admin',
+        niche: 'hvac',
+        owner_phone: '+10000000000',
+        dashboard_username: 'admin',
+        dashboard_password_hash: adminHash,
+        role: 'admin',
+        active: true,
+      },
+    });
+    await adminClient.update({ dashboard_username: 'admin', dashboard_password_hash: adminHash, role: 'admin' });
+    console.log('Admin user seeded.');
+
+    // Seed sample leads and messages for Bob's HVAC
+    const [bobLead1] = await Lead.findOrCreate({
+      where: { client_id: bobClient.id, caller_number: '+15551110001' },
+      defaults: {
+        client_id: bobClient.id,
+        caller_number: '+15551110001',
+        status: 'in_progress',
+        extracted_fields: { problem_type: 'AC not cooling', urgency: 'moderate' },
+      },
+    });
+
+    const bobLead1Messages = [
+      { lead_id: bobLead1.id, direction: 'outbound', body: "Hi! Thanks for reaching out to Bob's HVAC. Sorry we missed your call! How can we help you today?" },
+      { lead_id: bobLead1.id, direction: 'inbound', body: 'My AC stopped cooling. Its been really hot and the house is getting uncomfortable.' },
+      { lead_id: bobLead1.id, direction: 'outbound', body: "I'm sorry to hear that! That sounds really uncomfortable. Can you tell me how urgent this is — is it a complete breakdown or is it just not cooling as well as usual?" },
+      { lead_id: bobLead1.id, direction: 'inbound', body: 'Its still blowing air but not cold. Been like this for 2 days.' },
+      { lead_id: bobLead1.id, direction: 'outbound', body: "Got it — so it's blowing warm air. That's usually fixable! Could you share your service address so we can schedule a technician to come take a look?" },
+    ];
+
+    for (const msg of bobLead1Messages) {
+      await Message.findOrCreate({
+        where: { lead_id: msg.lead_id, body: msg.body },
+        defaults: msg,
+      });
+    }
+
+    const [bobLead2] = await Lead.findOrCreate({
+      where: { client_id: bobClient.id, caller_number: '+15551110002' },
+      defaults: {
+        client_id: bobClient.id,
+        caller_number: '+15551110002',
+        status: 'qualified',
+        extracted_fields: { problem_type: 'Furnace making noise', urgency: 'high', service_address: '742 Evergreen Terrace' },
+      },
+    });
+
+    const bobLead2Messages = [
+      { lead_id: bobLead2.id, direction: 'outbound', body: "Hi! Thanks for reaching out to Bob's HVAC. How can we help?" },
+      { lead_id: bobLead2.id, direction: 'inbound', body: 'My furnace is making a loud banging noise and I smell something weird.' },
+      { lead_id: bobLead2.id, direction: 'outbound', body: "That definitely needs attention! Can you describe the smell — is it like gas or something burning?" },
+      { lead_id: bobLead2.id, direction: 'inbound', body: 'More like burning. Not gas. Address is 742 Evergreen Terrace.' },
+      { lead_id: bobLead2.id, direction: 'outbound', body: "Thank you. I've flagged this as urgent and our team will reach out shortly to schedule a same-day visit." },
+    ];
+
+    for (const msg of bobLead2Messages) {
+      await Message.findOrCreate({
+        where: { lead_id: msg.lead_id, body: msg.body },
+        defaults: msg,
+      });
+    }
+
+    // Seed sample leads and messages for Dr. Ahmed
+    const [ahmedLead1] = await Lead.findOrCreate({
+      where: { client_id: ahmedClient.id, caller_number: '+923211234567' },
+      defaults: {
+        client_id: ahmedClient.id,
+        caller_number: '+923211234567',
+        status: 'in_progress',
+        extracted_fields: { patient_type: 'new', reason: 'teeth cleaning' },
+      },
+    });
+
+    const ahmedLead1Messages = [
+      { lead_id: ahmedLead1.id, direction: 'outbound', body: 'Assalam u Alaikum! Thank you for contacting Dr. Ahmed Dental Clinic. How can we help you today?' },
+      { lead_id: ahmedLead1.id, direction: 'inbound', body: 'Hi, I want to book an appointment for teeth cleaning. Im a new patient.' },
+      { lead_id: ahmedLead1.id, direction: 'outbound', body: 'Welcome! We would love to help you with that. Do you have dental insurance, and when would be a convenient time for you to come in?' },
+    ];
+
+    for (const msg of ahmedLead1Messages) {
+      await Message.findOrCreate({
+        where: { lead_id: msg.lead_id, body: msg.body },
+        defaults: msg,
+      });
+    }
+
+    console.log('Sample leads and messages seeded.');
     console.log('Seeding complete!');
   } catch (err) {
     console.error('Seeding error:', err.message);
