@@ -115,6 +115,26 @@ async function seed() {
     await adminClient.update({ dashboard_username: 'admin', dashboard_password_hash: adminHash, role: 'admin' });
     console.log('Admin user seeded.');
 
+    // Seed demo law firm client (same WhatsApp number, inactive by default)
+    await Client.findOrCreate({
+      where: { business_name: 'Hassan & Associates Law Firm' },
+      defaults: {
+        business_name: 'Hassan & Associates Law Firm',
+        niche: 'law_firm',
+        channel: 'whatsapp',
+        whatsapp_phone_number_id: process.env.META_PHONE_NUMBER_ID,
+        owner_phone: '+923134139194',
+        owner_email: 'hassan@hassanlaw.pk',
+        active: false,
+        business_hours: {
+          mon: '9:00-17:00', tue: '9:00-17:00', wed: '9:00-17:00',
+          thu: '9:00-17:00', fri: '9:00-13:00', sat: 'closed', sun: 'closed',
+        },
+        config_json: { location: 'Lahore', languages: ['English', 'Urdu'], specializations: ['Family Law', 'Criminal Defense', 'Corporate Law'] },
+      },
+    });
+    console.log('Demo WhatsApp client (Hassan & Associates Law Firm) seeded.');
+
     // Seed sample leads and messages for Bob's HVAC
     const [bobLead1] = await Lead.findOrCreate({
       where: { client_id: bobClient.id, caller_number: '+15551110001' },
